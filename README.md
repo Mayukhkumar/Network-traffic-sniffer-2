@@ -1,2 +1,2 @@
 # Network-traffic-sniffer-2
-checks suspicious ip through wireshark tshark and points it out
+Scans the whole netwrok of your connected systems and routers and presents it in an user interface ( web application ). a systematic way to highlight suspicious ip addresses and suspicious scans 
