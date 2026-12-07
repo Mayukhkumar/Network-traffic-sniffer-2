@@ -10,6 +10,13 @@ This is the web version of
 It builds on that project's tshark pipeline and its request-burst and
 shared-port heuristics.
 
+**Live demo:** https://mayukhkumar.github.io/Network-traffic-sniffer-2/
+
+The hosted page runs entirely in your browser. It has demo traffic and
+in-browser `.pcap`/`.pcapng` analysis, and uploaded files never leave your
+computer. A website can't sniff your network, so for **live Wi-Fi capture**
+run the app locally (see [Run](#run)).
+
 ## Features
 
 - **Live capture** from any interface tshark can see (Wi-Fi, Ethernet), with an optional BPF filter.
@@ -84,7 +91,8 @@ app.py          Flask server and REST API
 capture.py      tshark live/pcap reader, packet parser, demo traffic generator
 detector.py     sliding-window scan detection and IP scoring
 templates/      dashboard HTML
-static/         dashboard JS + CSS
+static/         dashboard JS + CSS (local-backend.js = browser-only engine for the hosted demo)
+index.html      hosted GitHub Pages version of the dashboard
 network_packet_sniffer.py   original command-line sniffer (still works on its own)
 dashboard code.py           original Flask stub
 ```

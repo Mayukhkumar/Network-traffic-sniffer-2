@@ -22,6 +22,8 @@ const state = {
 };
 
 async function api(path, opts = {}) {
+  // hosted (GitHub Pages) build: everything runs in the browser, see local-backend.js
+  if (window.localApi) return window.localApi(path, opts);
   const res = await fetch(path, {
     headers: opts.body && !(opts.body instanceof FormData) ? { "Content-Type": "application/json" } : {},
     ...opts,
@@ -51,6 +53,10 @@ async function loadInterfaces() {
     const wifi = list.find((i) => /wi-?fi|wlan|wireless/i.test(i.description));
     if (wifi) sel.value = wifi.name;
   } catch (e) {
+    if (window.localApi) {  // hosted demo: the banner already explains this
+      sel.innerHTML = `<option value="">Live capture: local app only</option>`;
+      return;
+    }
     sel.innerHTML = `<option value="">tshark unavailable</option>`;
     showMessage(`${e.message} You can still try the dashboard with "Demo traffic".`);
   }
@@ -75,7 +81,8 @@ async function uploadPcap(file) {
   try {
     await api("/api/upload", { method: "POST", body: fd });
     clearClient();
-    showMessage(`Analyzing ${file.name}. Results appear below as tshark reads the file.`, "info");
+    state.lastMode = "pcap";  // so a fast file still gets the "Finished" notice
+    showMessage(`Analyzing ${file.name}. Results appear below as the file is read.`, "info");
   } catch (e) { showMessage(e.message); }
   $("pcapFile").value = "";
 }
@@ -326,3 +333,8 @@ loadInterfaces();
 poll();
 setInterval(poll, 1000);
 window.addEventListener("resize", () => poll());
+
+// hosted build has no server to serve the CSV, so build it in the browser
+$("exportLink").addEventListener("click", (e) => {
+  if (window.localExportCsv) { e.preventDefault(); window.localExportCsv(); }
+});
