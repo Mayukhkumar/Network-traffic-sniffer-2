@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Network Packet Sniffer · Scan Detector</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">
+    <svg viewBox="0 0 24 24" width="26" height="26" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" d="M12 2 4 5v6c0 5 3.4 9.4 8 11 4.6-1.6 8-6 8-11V5l-8-3Z"/><circle cx="12" cy="11" r="3" fill="currentColor"/></svg>
+    <div>
+      <h1>Network Packet Sniffer</h1>
+      <p>tshark-powered scan &amp; suspicious-IP detection</p>
+    </div>
+  </div>
+  <div id="statusPill" class="pill idle"><span class="dot"></span><span id="statusText">Idle</span></div>
+</header>
+
+<section class="controls card">
+  <div class="field grow">
+    <label for="iface">Interface</label>
+    <div class="row">
+      <select id="iface"><option value="">Loading interfaces…</option></select>
+      <button id="refreshIfaces" class="ghost" title="Reload interfaces">↻</button>
+    </div>
+  </div>
+  <div class="field grow">
+    <label for="bpf">Capture filter (BPF, optional)</label>
+    <input id="bpf" placeholder="e.g. tcp or udp or icmp or arp">
+  </div>
+  <div class="buttons">
+    <button id="startBtn" class="primary">▶ Start capture</button>
+    <button id="stopBtn" class="danger" disabled>■ Stop</button>
+    <button id="demoBtn">Demo traffic</button>
+    <label class="button" for="pcapFile">Analyze .pcap</label>
+    <input id="pcapFile" type="file" accept=".pcap,.pcapng,.cap" hidden>
+    <button id="settingsBtn" class="ghost">⚙ Thresholds</button>
+    <a class="button ghost" href="/api/export/alerts.csv">⤓ Export CSV</a>
+    <button id="resetBtn" class="ghost">Clear</button>
+  </div>
+  <div id="message" class="message" hidden></div>
+</section>
+
+<section class="tiles">
+  <div class="tile"><span>Packets</span><strong id="tPackets">0</strong><em id="tBytes">0 B</em></div>
+  <div class="tile"><span>Throughput</span><strong id="tPps">0</strong><em>packets / sec</em></div>
+  <div class="tile"><span>Hosts seen</span><strong id="tHosts">0</strong><em>unique IPs</em></div>
+  <div class="tile warn"><span>Alerts</span><strong id="tAlerts">0</strong><em id="tSev">—</em></div>
+  <div class="tile orange"><span>Suspicious IPs</span><strong id="tSusp">0</strong><em>scored &gt; 0</em></div>
+  <div class="tile red"><span>Malicious IPs</span><strong id="tMal">0</strong><em>score ≥ 60 or flagged</em></div>
+</section>
+
+<section class="grid charts">
+  <div class="card">
+    <h2>Traffic <small>last 60 s</small></h2>
+    <canvas id="ppsChart" height="140"></canvas>
+  </div>
+  <div class="card">
+    <h2>Protocols</h2>
+    <div id="protoBars" class="bars"></div>
+  </div>
+  <div class="card">
+    <h2>Detected scan types</h2>
+    <div id="scanBars" class="bars"></div>
+  </div>
+</section>
+
+<section class="grid main">
+  <div class="card span2">
+    <h2>Marked IP addresses <small>sorted by threat score</small></h2>
+    <div class="table-wrap">
+      <table id="hostsTable">
+        <thead><tr><th>IP address</th><th>Status</th><th>Score</th><th>Detected scans</th><th>Targets</th><th>Packets</th><th>Last seen</th><th>Mark</th></tr></thead>
+        <tbody><tr class="empty"><td colspan="8">No suspicious IPs yet. Start a capture or run the demo.</td></tr></tbody>
+      </table>
+    </div>
+  </div>
+  <div class="card">
+    <h2>Alert feed <small id="alertCount"></small></h2>
+    <div class="filter-row">
+      <select id="sevFilter"><option value="">All severities</option><option>critical</option><option>high</option><option>medium</option><option>low</option></select>
+    </div>
+    <ol id="alerts" class="alerts"><li class="empty">No alerts.</li></ol>
+  </div>
+</section>
+
+<section class="grid main">
+  <div class="card span2">
+    <h2>Live packets <small>suspicious sources highlighted</small>
+      <label class="toggle"><input type="checkbox" id="onlySusp"> only marked IPs</label>
+      <label class="toggle"><input type="checkbox" id="pauseFeed"> pause</label>
+    </h2>
+    <div class="table-wrap packets">
+      <table id="packetsTable">
+        <thead><tr><th>#</th><th>Time</th><th>Source</th><th>Destination</th><th>Proto</th><th>Len</th><th>Info</th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+  </div>
+  <div class="card">
+    <h2>Top talkers</h2>
+    <ol id="talkers" class="talkers"></ol>
+    <h2 class="mt">What gets detected</h2>
+    <dl class="legend">
+      <dt>-sS/-sT</dt><dd>SYN to many ports on one host</dd>
+      <dt>-sN -sF -sX</dt><dd>NULL / FIN / Xmas flag combos</dd>
+      <dt>-sM -sA</dt><dd>FIN+ACK / bare ACK probes</dd>
+      <dt>-sU</dt><dd>many UDP ports + ICMP unreachable</dd>
+      <dt>-sn</dt><dd>ICMP echo/timestamp or ARP sweep</dd>
+      <dt>-O</dt><dd>Nmap OS-fingerprint probe signatures</dd>
+      <dt>flood</dt><dd>request burst to one port</dd>
+    </dl>
+  </div>
+</section>
+
+<aside id="drawer" class="drawer" hidden>
+  <div class="drawer-head">
+    <h2 id="drawerTitle"></h2>
+    <button id="drawerClose" class="ghost">✕</button>
+  </div>
+  <div id="drawerBody"></div>
+</aside>
+
+<dialog id="settingsDlg">
+  <form method="dialog" id="settingsForm">
+    <h2>Detection thresholds</h2>
+    <div class="settings-grid">
+      <label>Sliding window (s)<input name="window" type="number" step="0.5" min="1"></label>
+      <label>Distinct ports → port scan<input name="port_threshold" type="number" min="2"></label>
+      <label>Distinct ports → NULL/FIN/Xmas<input name="stealth_threshold" type="number" min="1"></label>
+      <label>Distinct hosts → sweep<input name="sweep_threshold" type="number" min="2"></label>
+      <label>OS-probe signatures → -O<input name="os_signal_threshold" type="number" min="1"></label>
+      <label>Packets to one port → burst<input name="request_threshold" type="number" min="2"></label>
+      <label>Sources on one port<input name="source_threshold" type="number" min="2"></label>
+      <label>Alert cooldown (s)<input name="cooldown" type="number" step="1" min="1"></label>
+    </div>
+    <div class="dlg-buttons">
+      <button value="cancel" class="ghost">Cancel</button>
+      <button id="saveSettings" value="save" class="primary">Save</button>
+    </div>
+  </form>
+</dialog>
+
+<footer>Alerts are heuristics, not proof of malicious intent. Only monitor networks you own or are authorized to monitor.</footer>
+<script src="{{ url_for('static', filename='app.js') }}"></script>
+</body>
+</html>
