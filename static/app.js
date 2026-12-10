@@ -24,10 +24,9 @@ const state = {
 async function api(path, opts = {}) {
   // hosted (GitHub Pages) build: everything runs in the browser, see local-backend.js
   if (window.localApi) return window.localApi(path, opts);
-  const res = await fetch(path, {
-    headers: opts.body && !(opts.body instanceof FormData) ? { "Content-Type": "application/json" } : {},
-    ...opts,
-  });
+  const headers = { "X-Requested-With": "network-packet-sniffer" };  // anti-CSRF header the server requires
+  if (opts.body && !(opts.body instanceof FormData)) headers["Content-Type"] = "application/json";
+  const res = await fetch(path, { ...opts, headers, credentials: "same-origin" });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(data.error || `${res.status} ${res.statusText}`);
   return data;

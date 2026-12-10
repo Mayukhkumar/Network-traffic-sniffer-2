@@ -12,10 +12,12 @@ import csv
 import io
 import ipaddress
 import os
+import socket
 import tempfile
+import uuid
 from datetime import datetime, timezone
 
-from flask import Flask, Response, jsonify, render_template, request
+from flask import Flask, Response, abort, jsonify, render_template, request
 from werkzeug.utils import secure_filename
 
 from capture import CaptureManager
@@ -28,6 +30,48 @@ engine = DetectionEngine()
 capture = CaptureManager(engine, tshark=os.environ.get("TSHARK"))
 UPLOAD_DIR = os.path.join(tempfile.gettempdir(), "network_packet_sniffer_uploads")
 os.makedirs(UPLOAD_DIR, exist_ok=True)
+
+# ----------------------------------------------------------------- security
+# Host names the dashboard may be reached by. Anything else is refused, which
+# blocks DNS-rebinding attacks (a malicious website pointing its own domain at
+# 127.0.0.1 to read your captured traffic). main() adds LAN addresses when the
+# server is bound to a non-loopback address.
+ALLOWED_HOSTS = {"127.0.0.1", "localhost", "::1"}
+# Every state-changing request must carry this header. Browsers do not let
+# another website add custom headers to a cross-site request without a CORS
+# preflight, which this server never approves, so this stops CSRF (a page you
+# visit silently stopping your capture or uploading a fake pcap).
+CSRF_HEADER = ("X-Requested-With", "network-packet-sniffer")
+
+
+def _hostname(value: str) -> str:
+    value = (value or "").strip().lower()
+    if value.startswith("["):  # [::1]:5000
+        return value[1:value.find("]")]
+    return value.rsplit(":", 1)[0] if value.count(":") == 1 else value
+
+
+@app.before_request
+def enforce_request_security():
+    if _hostname(request.host) not in ALLOWED_HOSTS:
+        abort(403, description="Host not allowed")
+    origin = request.headers.get("Origin")
+    if origin and origin != "null" and _hostname(origin.split("://", 1)[-1]) not in ALLOWED_HOSTS:
+        abort(403, description="Cross-origin request refused")
+    if request.method not in ("GET", "HEAD", "OPTIONS") and request.headers.get(CSRF_HEADER[0]) != CSRF_HEADER[1]:
+        abort(403, description="Missing anti-CSRF header")
+
+
+@app.after_request
+def security_headers(response):
+    response.headers["Content-Security-Policy"] = (
+        "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; "
+        "connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'")
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["X-Frame-Options"] = "DENY"
+    response.headers["Referrer-Policy"] = "no-referrer"
+    response.headers["Cache-Control"] = "no-store"
+    return response
 
 
 def error(message: str, code: int = 400):
@@ -86,13 +130,15 @@ def upload_pcap():
     name = secure_filename(file.filename)
     if not name.lower().endswith((".pcap", ".pcapng", ".cap")):
         return error("Upload a .pcap, .pcapng or .cap file.")
-    path = os.path.join(UPLOAD_DIR, name)
+    # random on-disk name: no collisions, nothing guessable; deleted after analysis
+    path = os.path.join(UPLOAD_DIR, f"{uuid.uuid4().hex}{os.path.splitext(name)[1].lower()}")
     file.save(path)
     capture.stop()
     engine.reset()
     try:
-        capture.start_file(path, name)
+        capture.start_file(path, name, delete_after=True)
     except RuntimeError as exc:
+        os.remove(path)
         return error(str(exc), 503)
     return jsonify(capture.status())
 
@@ -157,7 +203,21 @@ def main() -> None:
     parser.add_argument("--port", type=int, default=5000)
     parser.add_argument("--demo", action="store_true", help="start with simulated traffic")
     parser.add_argument("--interface", "-i", help="start live capture on this interface immediately")
+    parser.add_argument("--allow-host", action="append", default=[], metavar="NAME",
+                        help="extra host name/IP the dashboard may be opened with (repeatable)")
     args = parser.parse_args()
+
+    ALLOWED_HOSTS.update(h.lower() for h in args.allow_host)
+    if args.host not in ("127.0.0.1", "localhost", "::1"):
+        if args.host not in ("0.0.0.0", "::"):
+            ALLOWED_HOSTS.add(args.host.lower())
+        try:  # this machine's own LAN addresses and name
+            name = socket.gethostname()
+            ALLOWED_HOSTS.update({name.lower(), *socket.gethostbyname_ex(name)[2]})
+        except OSError:
+            pass
+        print("WARNING: the dashboard is reachable from your network and has no login. "
+              "Only do this on a network you trust.")
 
     if args.demo:
         capture.start_demo()

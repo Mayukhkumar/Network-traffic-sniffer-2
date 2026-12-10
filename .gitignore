@@ -3,3 +3,13 @@ __pycache__/
 .claude/
 *.pcap
 *.pcapng
+
+# secrets: never commit these, even by accident
+.env
+.env.*
+*.pem
+*.key
+*.p12
+*.pfx
+secrets.*
+credentials*.json

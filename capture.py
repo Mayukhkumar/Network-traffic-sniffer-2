@@ -209,12 +209,22 @@ class CaptureManager:
         cmd = tshark_command(tshark, interface=interface, capture_filter=capture_filter)
         self._launch("live", interface, self._run_tshark, cmd)
 
-    def start_file(self, path: str, display_name: str) -> None:
+    def start_file(self, path: str, display_name: str, delete_after: bool = False) -> None:
         tshark = self.tshark
         if not tshark:
             raise RuntimeError("tshark not found. Install Wireshark to analyze pcap files.")
         cmd = tshark_command(tshark, read_file=path)
-        self._launch("pcap", display_name, self._run_tshark, cmd)
+        self._launch("pcap", display_name, self._run_file, cmd, path if delete_after else None)
+
+    def _run_file(self, cmd: list[str], delete_path: str | None) -> None:
+        try:
+            self._run_tshark(cmd)
+        finally:
+            if delete_path:  # uploaded captures hold private traffic: don't leave them in temp
+                try:
+                    os.remove(delete_path)
+                except OSError:
+                    pass
 
     def start_demo(self) -> None:
         self._launch("demo", "simulated traffic", self._run_demo)
